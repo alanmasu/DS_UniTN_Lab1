@@ -79,6 +79,18 @@ class Chatter extends AbstractActor {
   // A message requesting to print the chat history
   public static class PrintHistoryMsg implements Serializable {}
 
+  // A message for passing the history
+  public static class GetHistoryMsg implements Serializable {}
+
+  // History message
+  public static class HistoryMsg implements Serializable {
+    public final List<ChatMsg> history;
+
+    public HistoryMsg(List<ChatMsg> history) {
+        this.history = new ArrayList<>(history);
+    }
+}
+
   /* -- Actor constructor --------------------------------------------------- */
 
   public Chatter(int id, String topic) {
@@ -145,6 +157,7 @@ class Chatter extends AbstractActor {
       .match(StartChatMsg.class,    this::onStartChatMsg)
       .match(ChatMsg.class,         this::onChatMsg)
       .match(PrintHistoryMsg.class, this::printHistory)
+      .match(GetHistoryMsg.class, this::onGetHistoryMsg)
       .build();
   }
 
@@ -254,4 +267,11 @@ class Chatter extends AbstractActor {
   private void printHistory(PrintHistoryMsg msg) {
     System.out.printf("%02d | Recv: %02d | History: %s | %s\n", this.id, recvCount, chatHistory, buffer);
   }
+
+  private void onGetHistoryMsg(GetHistoryMsg msg) {
+    getSender().tell(
+        new HistoryMsg(chatHistory),
+        getSelf()
+    );
+}
 }
