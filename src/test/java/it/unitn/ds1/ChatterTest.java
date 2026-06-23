@@ -7,12 +7,27 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-import java.util.Arrays;
+// import static org.junit.jupiter.api.Assertions.assertEquals;
+// import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
+
+import it.unitn.ds1.Chatter.JoinGroupMsg;
+import it.unitn.ds1.Chatter.StartChatMsg;
+import it.unitn.ds1.Chatter.GetHistoryMsg;
+import it.unitn.ds1.Chatter.HistoryMsg;
+import it.unitn.ds1.Chatter.ChatMsg;;
+
 
 public class ChatterTest {
 
     static ActorSystem system;
+    final private static int N_LISTENERS = 2; // number of listening actors
+
 
     @BeforeAll
     static void setup() {
@@ -44,30 +59,113 @@ public class ChatterTest {
 
     @Test
     void causalDeliveryTest() throws Exception {
-
         new TestKit(system) {{
-            ActorRef c0 = system.actorOf(Chatter.props(0, "ping"));
-            ActorRef c1 = system.actorOf(Chatter.props(1, "ping"));
-            ActorRef l2 = system.actorOf(Chatter.props(2, null));
-            ActorRef l3 = system.actorOf(Chatter.props(3, null));
+            Chatter.DisablePrinting();
 
-            List<ActorRef> group = Arrays.asList(c0, c1, l2, l3);
+            // -----------------------------
+            // 1. Build group dynamically
+            // -----------------------------
+            List<ActorRef> group = new ArrayList<>();
+            int id = 0;
 
-            for (ActorRef actor : group) {
-                actor.tell(new Chatter.JoinGroupMsg(group), getRef());
+            // the first two peers will be participating in a conversation
+            group.add(system.actorOf(Chatter.props(id++, "a"), "chatter0")); 
+            group.add(system.actorOf(Chatter.props(id++, "a"), "chatter1"));
+
+            // the rest are silent listeners: they have no topics to discuss
+            for (int i=0; i<N_LISTENERS; i++) {
+                group.add(system.actorOf(Chatter.props(id++, null), "listener" + i));
             }
 
-            c0.tell(new Chatter.StartChatMsg(), getRef());
+            // -----------------------------
+            // 2. Join group
+            // -----------------------------
+            for (ActorRef actor : group) {
+                actor.tell(new JoinGroupMsg(group), getRef());
+            }
 
+            // -----------------------------
+            // 3. Start protocol
+            // -----------------------------
+            group.get(0).tell(new StartChatMsg(), getRef());
+
+            //Wait till it reaches the end
             Thread.sleep(2000);
 
-            l2.tell(new Chatter.GetHistoryMsg(), getRef());
+            // -----------------------------
+            // 4. Collect histories
+            // -----------------------------
+            Map<ActorRef, List<ChatMsg>> histories = new HashMap<>();
 
-            Chatter.HistoryMsg history =
-                    expectMsgClass(Chatter.HistoryMsg.class);
+            for (ActorRef actor : group) {
 
-            System.out.println(history.history);
+                actor.tell(new GetHistoryMsg(), getRef());
+
+                HistoryMsg msg =
+                        expectMsgClass(HistoryMsg.class);
+
+                histories.put(actor, msg.history);
+            }
+
+            // -----------------------------
+            // 5. Flatten all messages
+            // -----------------------------
+            List<ChatMsg> allMessages = new ArrayList<>();
+
+            for (List<ChatMsg> h : histories.values()) {
+                allMessages.addAll(h);
+            }
+
+            // -----------------------------
+            // 6. Causal order check
+            // -----------------------------
+            for (int i = 0; i < allMessages.size(); i++) {
+                for (int j = 0; j < allMessages.size(); j++) {
+
+                    if (i == j) continue;
+
+                    ChatMsg a = allMessages.get(i);
+                    ChatMsg b = allMessages.get(j);
+
+                    if (happensBefore(a.vc, b.vc)) {
+
+                        int posA = indexOf(allMessages, a);
+                        int posB = indexOf(allMessages, b);
+
+                        // causal constraint
+                        assertTrue(posA < posB,
+                                "Causal violation: " + a + " should be before " + b);
+                    }
+                }
+            }
+    
+            
         }};
+    }
+    private boolean happensBefore(int[] a, int[] b) {
+
+        boolean strictlyLess = false;
+
+        for (int i = 0; i < a.length; i++) {
+
+            if (a[i] > b[i]) {
+                return false;
+            }
+
+            if (a[i] < b[i]) {
+                strictlyLess = true;
+            }
+        }
+
+        return strictlyLess;
+    }
+
+
+    private int indexOf(List<ChatMsg> list, ChatMsg m) {
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i) == m) return i;
+        }
+        return -1;
     }
 
 }
