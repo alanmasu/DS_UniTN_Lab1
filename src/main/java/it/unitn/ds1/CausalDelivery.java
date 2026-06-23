@@ -2,9 +2,9 @@ package it.unitn.ds1;
 
 import akka.actor.ActorRef;
 import akka.actor.ActorSystem;
-import akka.actor.Props;
+// import akka.actor.Props;
 
-import java.io.Serializable;
+// import java.io.Serializable;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -15,7 +15,7 @@ import it.unitn.ds1.Chatter.StartChatMsg;
 import it.unitn.ds1.Chatter.PrintHistoryMsg;
 
 public class CausalDelivery {
-  final private static int N_LISTENERS = 10; // number of listening actors
+  final private static int N_LISTENERS = 2; // number of listening actors
 
   public static void main(String[] args) {
 
@@ -27,13 +27,8 @@ public class CausalDelivery {
     int id = 0;
 
     // the first two peers will be participating in a conversation
-    group.add(system.actorOf(
-          Chatter.props(id++, "a"),  // this one will start the topic "a"
-          "chatter0")); 
-
-    group.add(system.actorOf(
-          Chatter.props(id++, "a"), // this one will catch up the topic "a"
-          "chatter1"));
+    group.add(system.actorOf(Chatter.props(id++, "a"), "chatter0")); 
+    group.add(system.actorOf(Chatter.props(id++, "a"), "chatter1"));
 
     // TODO 1: create additional actors in a different conversation
 

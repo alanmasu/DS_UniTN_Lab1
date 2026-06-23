@@ -24,7 +24,8 @@ class Chatter extends AbstractActor {
   // a buffer storing all received chat messages
   private StringBuffer chatHistory = new StringBuffer();
 
-  // TODO 2: provide a buffer for out-of-order messages
+  //Provide a buffer for out-of-order messages
+  private List<ChatMsg> buffer = new ArrayList<>();
 
   /* -- Message types ------------------------------------------------------- */
   
@@ -74,28 +75,29 @@ class Chatter extends AbstractActor {
   private void sendChatMsg(String topic, int n) {
     sendCount++;
 
-    // TODO 3: update vector clock
+    // Update vector clock
+    vc[id]++;
 
     // generate chat message
     ChatMsg m = new ChatMsg(topic, n, this.id, this.vc);
-    System.out.printf("%02d: %s%02d\n", this.id, topic, n);
+    System.out.printf("Chatter %02d sended the message %02d on topic %s\n", this.id, n, topic);
 
     // send to peers and append to log
-    multicast(m);
-    appendToHistory(m);
+    if(myTopic != null){
+      multicast(m);
+      // buffer.add(m);
+      appendToHistory(m);
+    }
   }
 
   private void multicast(Serializable m) {
-
     // randomly arrange peers
     List<ActorRef> shuffledGroup = new ArrayList<>(group);
     Collections.shuffle(shuffledGroup);
-
     // multicast to all peers in the group (do not send any message to self)
     for (ActorRef p: shuffledGroup) {
       if (!p.equals(getSelf())) {
         p.tell(m, getSelf());
-
         // simulate network delays using sleep
         try { Thread.sleep(rnd.nextInt(10)); } 
         catch (InterruptedException e) { e.printStackTrace(); }
@@ -126,7 +128,6 @@ class Chatter extends AbstractActor {
 
   private void onJoinGroupMsg(JoinGroupMsg msg) {
     this.group = msg.group;
-
     // create the vector clock
     this.vc = new int[this.group.size()];
     System.out.printf("%s: joining a group of %d peers with ID %02d\n", 
@@ -134,18 +135,47 @@ class Chatter extends AbstractActor {
   }
 
   private void onStartChatMsg(StartChatMsg msg) {
-
     // start topic with message 0
     sendChatMsg(myTopic, 0);
   }
 
   private void onChatMsg(ChatMsg msg) {
+    // 4: deliver only if the message is in-order
+    // 4 hint: once a message is delivered, update the vector clock...
+    if(myTopic != null){
+      System.out.printf("Chatter %02d recieved from Actor %02d the message %02d on topic %s\n", this.id, msg.senderId, msg.n, msg.topic);
+    }
+    buffer.add(msg);
+    ChatMsg tmp;
+    do {
+      tmp = getDeliverableMsg();
+      if(tmp != null){
+        for (int i = 0; i < this.vc.length; ++i){
+          vc[i] = msg.vc[i] > vc[i] ? msg.vc[i] : vc[i];
+        }
+        deliver(tmp);
+      }
+    }while (tmp != null);
 
-    // "deliver" the message to the simulated chat user
-    deliver(msg);
+    // if(sendCount < N_MESSAGES && this.myTopic != null){
+    //   sendChatMsg(msg.topic, msg.n + 1);
+    // }
+  }
 
-    // TODO 4: deliver only if the message is in-order
-    // TODO 4 hint: once a message is delivered, update the vector clock...
+  ChatMsg getDeliverableMsg(){
+    for (ChatMsg msg : buffer){
+      boolean isDeliverable = true;
+      for(int i = 0; i < msg.vc.length; ++i){
+        if(this.vc[i] > msg.vc[i]){
+          isDeliverable = false;
+        }
+      }
+      if (isDeliverable == true){
+        buffer.remove(msg);
+        return msg;
+      }
+    }
+    return null;
   }
 
   private void deliver(ChatMsg m) {
