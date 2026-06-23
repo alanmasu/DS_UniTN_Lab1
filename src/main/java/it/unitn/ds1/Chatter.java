@@ -18,9 +18,15 @@ class Chatter extends AbstractActor {
   final static int N_MESSAGES = 5;
 
   ////// DEBUG ///////
-  private static boolean chatterPrintOnSend = false;
-  private static boolean chatterPrintOnRecv = false;
-  private static boolean linstenerPrintOnRecv = true;
+  public static boolean ChatterPrintOnSend = false;
+  public static boolean ChatterPrintOnRecv = false;
+  public static boolean LinstenerPrintOnRecv = true;
+
+  public static void DisablePrinting(){
+    ChatterPrintOnRecv = false;
+    ChatterPrintOnSend = false;
+    LinstenerPrintOnRecv = false;
+  }
 
   private Random rnd = new Random();
   private List<ActorRef> group; // the list of peers (the multicast group)
@@ -72,12 +78,25 @@ class Chatter extends AbstractActor {
       for(int i = 0; i < vc.length; ++i){
         vcStr = i != 0 ? vcStr + "," + vc[i] : vcStr + vc[i];
       }
+      vcStr += "]";
       return "(" + topic + n + vcStr + ")";
     }
   }
 
   // A message requesting to print the chat history
   public static class PrintHistoryMsg implements Serializable {}
+
+  // A message for passing the history
+  public static class GetHistoryMsg implements Serializable {}
+
+  // History message
+  public static class HistoryMsg implements Serializable {
+    public final List<ChatMsg> history;
+
+    public HistoryMsg(List<ChatMsg> history) {
+        this.history = new ArrayList<>(history);
+    }
+  }
 
   /* -- Actor constructor --------------------------------------------------- */
 
@@ -100,7 +119,7 @@ class Chatter extends AbstractActor {
 
     // generate chat message
     ChatMsg m = new ChatMsg(topic, n, this.id, this.vc);
-    if(chatterPrintOnSend){
+    if(ChatterPrintOnSend){
       System.out.printf("Chatter %02d sended the message %02d on topic %s\n", this.id, n, topic);
     } 
 
@@ -145,6 +164,7 @@ class Chatter extends AbstractActor {
       .match(StartChatMsg.class,    this::onStartChatMsg)
       .match(ChatMsg.class,         this::onChatMsg)
       .match(PrintHistoryMsg.class, this::printHistory)
+      .match(GetHistoryMsg.class,   this::onGetHistoryMsg)
       .build();
   }
 
@@ -164,9 +184,9 @@ class Chatter extends AbstractActor {
   private void onChatMsg(ChatMsg msg) {
     // 4: deliver only if the message is in-order
     // 4 hint: once a message is delivered, update the vector clock...
-    if(myTopic != null && chatterPrintOnRecv){
+    if(myTopic != null && ChatterPrintOnRecv){
       System.out.printf("Chatter %02d recieved from Actor %02d the message %02d on topic %s\n", this.id, msg.senderId, msg.n, msg.topic);
-    }else if(myTopic == null && linstenerPrintOnRecv){
+    }else if(myTopic == null && LinstenerPrintOnRecv){
       System.out.printf("Listener %02d recieved from Actor %02d the message %02d on topic %s\n", this.id, msg.senderId, msg.n, msg.topic);
     }
     buffer.add(msg);
@@ -216,7 +236,7 @@ class Chatter extends AbstractActor {
   boolean isDeliverable(ChatMsg msg){
     boolean canDeliver = true;
     for (ChatMsg m : buffer){
-      if(vectorCompare(msg.vc, m.vc) > 0){
+      if(vectorCompare(msg.vc, m.vc) <= 0){
         canDeliver = false;
       }
     }
@@ -253,5 +273,12 @@ class Chatter extends AbstractActor {
 
   private void printHistory(PrintHistoryMsg msg) {
     System.out.printf("%02d | Recv: %02d | History: %s | %s\n", this.id, recvCount, chatHistory, buffer);
+  }
+
+  private void onGetHistoryMsg(GetHistoryMsg msg) {
+    getSender().tell(
+        new HistoryMsg(chatHistory),
+        getSelf()
+    );
   }
 }
