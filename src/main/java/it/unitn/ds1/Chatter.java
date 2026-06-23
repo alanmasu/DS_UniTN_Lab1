@@ -4,6 +4,8 @@ import akka.actor.AbstractActor;
 import java.util.Random;
 import java.io.Serializable;
 import akka.actor.Props;
+// import it.unitn.ds1.Chatter.ChatMsg;
+
 import java.util.List;
 import java.util.ArrayList;
 import java.lang.Thread;
@@ -14,15 +16,24 @@ class Chatter extends AbstractActor {
   
   // number of chat messages to send
   final static int N_MESSAGES = 5;
+
+  ////// DEBUG ///////
+  private static boolean chatterPrintOnSend = false;
+  private static boolean chatterPrintOnRecv = false;
+  private static boolean linstenerPrintOnRecv = true;
+
   private Random rnd = new Random();
   private List<ActorRef> group; // the list of peers (the multicast group)
   private int sendCount = 0;    // number of sent messages
+  private int recvCount = 0;    // number of sent messages
   private String myTopic;       // The topic I am interested in, null if no topic
   private final int id;         // ID of the current actor
   private int[] vc;             // the local vector clock
 
   // a buffer storing all received chat messages
-  private StringBuffer chatHistory = new StringBuffer();
+  private List<ChatMsg> chatHistory = new ArrayList<>();
+  // private StringBuffer chatHistory = new StringBuffer();  
+
 
   //Provide a buffer for out-of-order messages
   private List<ChatMsg> buffer = new ArrayList<>();
@@ -54,6 +65,15 @@ class Chatter extends AbstractActor {
       this.vc = new int[vc.length];
       for (int i=0; i<vc.length; i++) this.vc[i] = vc[i];
     }
+    
+    @Override
+    public String toString(){
+      String vcStr = "[";
+      for(int i = 0; i < vc.length; ++i){
+        vcStr = i != 0 ? vcStr + "," + vc[i] : vcStr + vc[i];
+      }
+      return "(" + topic + n + vcStr + ")";
+    }
   }
 
   // A message requesting to print the chat history
@@ -80,7 +100,9 @@ class Chatter extends AbstractActor {
 
     // generate chat message
     ChatMsg m = new ChatMsg(topic, n, this.id, this.vc);
-    System.out.printf("Chatter %02d sended the message %02d on topic %s\n", this.id, n, topic);
+    if(chatterPrintOnSend){
+      System.out.printf("Chatter %02d sended the message %02d on topic %s\n", this.id, n, topic);
+    } 
 
     // send to peers and append to log
     if(myTopic != null){
@@ -142,8 +164,10 @@ class Chatter extends AbstractActor {
   private void onChatMsg(ChatMsg msg) {
     // 4: deliver only if the message is in-order
     // 4 hint: once a message is delivered, update the vector clock...
-    if(myTopic != null){
+    if(myTopic != null && chatterPrintOnRecv){
       System.out.printf("Chatter %02d recieved from Actor %02d the message %02d on topic %s\n", this.id, msg.senderId, msg.n, msg.topic);
+    }else if(myTopic == null && linstenerPrintOnRecv){
+      System.out.printf("Listener %02d recieved from Actor %02d the message %02d on topic %s\n", this.id, msg.senderId, msg.n, msg.topic);
     }
     buffer.add(msg);
     ChatMsg tmp;
@@ -156,21 +180,52 @@ class Chatter extends AbstractActor {
         deliver(tmp);
       }
     }while (tmp != null);
-
+    recvCount++;
     // if(sendCount < N_MESSAGES && this.myTopic != null){
     //   sendChatMsg(msg.topic, msg.n + 1);
     // }
   }
 
+  /**
+   * Compares two vector clocks
+   * @param v1 first vector
+   * @param v2 second vector
+   * @return -1 if v1 < v1, 0 if v1 = v2, 1 if v1 > v2, 2 on error
+   */
+  private int vectorCompare(int[] v1, int[] v2){
+    boolean isEqual = true;
+    int res = 1;
+    if (v1.length != v2.length){
+      return 2;
+    }
+    for (int i = 0; i < v1.length; ++i){
+      if(v1 != v2){
+        isEqual = false;
+      }
+      if(v1[i] <= v2[i]){
+        res = -1;
+      }
+    }
+    if(isEqual){
+      return 0;
+    }else {
+      return res;
+    }
+  }
+
+  boolean isDeliverable(ChatMsg msg){
+    boolean canDeliver = true;
+    for (ChatMsg m : buffer){
+      if(vectorCompare(msg.vc, m.vc) > 0){
+        canDeliver = false;
+      }
+    }
+    return canDeliver;
+  }
+
   ChatMsg getDeliverableMsg(){
     for (ChatMsg msg : buffer){
-      boolean isDeliverable = true;
-      for(int i = 0; i < msg.vc.length; ++i){
-        if(this.vc[i] > msg.vc[i]){
-          isDeliverable = false;
-        }
-      }
-      if (isDeliverable == true){
+      if (isDeliverable(msg) == true){
         buffer.remove(msg);
         return msg;
       }
@@ -193,10 +248,10 @@ class Chatter extends AbstractActor {
   }
 
   private void appendToHistory(ChatMsg m) {
-    chatHistory.append(m.topic).append(m.n).append(" ");
+    chatHistory.add(m);
   }
 
   private void printHistory(PrintHistoryMsg msg) {
-    System.out.printf("%02d: %s\n", this.id, chatHistory);
+    System.out.printf("%02d | Recv: %02d | History: %s | %s\n", this.id, recvCount, chatHistory, buffer);
   }
 }

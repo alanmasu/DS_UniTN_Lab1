@@ -57,8 +57,8 @@ public class CausalDelivery {
       for (ActorRef peer: group) {
         peer.tell(msg, null);
       }
-      System.out.println(">>> Press ENTER to exit <<<");
-      System.in.read();
+      // System.out.println(">>> Press ENTER to exit <<<");
+      // System.in.read();
     } 
     catch (IOException ioe) {}
     system.terminate();
