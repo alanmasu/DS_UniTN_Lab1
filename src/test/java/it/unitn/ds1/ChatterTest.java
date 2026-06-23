@@ -5,6 +5,7 @@ import akka.actor.ActorSystem;
 import akka.testkit.javadsl.TestKit;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 
 // import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -57,8 +58,9 @@ public class ChatterTest {
         System.out.println(chatter.path().name());
     }
 
-    @Test
+    @RepeatedTest(10)
     void causalDeliveryTest() throws Exception {
+        system = ActorSystem.create("test-system");
         new TestKit(system) {{
             Chatter.DisablePrinting();
 
@@ -141,7 +143,10 @@ public class ChatterTest {
     
             
         }};
+        system.terminate();
     }
+
+
     private boolean happensBefore(int[] a, int[] b) {
 
         boolean strictlyLess = false;
