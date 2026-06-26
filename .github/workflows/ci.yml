@@ -1,6 +1,9 @@
 name: Regression CI
 
-on: [push, pull_request]
+on:
+  pull_request:
+    branches:
+      - main
 
 jobs:
   run-tests:
@@ -18,7 +21,6 @@ jobs:
       - name: Set up gradle
         run: |
           gradle wrapper --gradle-version 9.2.1
-        
 
       - name: Run Tests
         run: |
